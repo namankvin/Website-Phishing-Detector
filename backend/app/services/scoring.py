@@ -99,6 +99,10 @@ def score_signals(
         )
 
     score = max(0, min(100, sum(breakdown.values())))
+    score_floor = max((signal.score_floor for signal in ordered), default=0)
+    if score_floor > score:
+        breakdown["confirmed_evidence_floor"] = score_floor - score
+        score = min(100, score_floor)
     verdict = verdict_for_score(score, analysis_complete=analysis_complete)
     reason_tuple = tuple(reasons)
     return ScoreResult(
@@ -112,4 +116,3 @@ def score_signals(
             category: codes for category, codes in signal_codes.items() if codes
         },
     )
-

@@ -3,15 +3,50 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ThreatLens Warning</title>
+    <title>ThreatLens Security Warning</title>
     <link rel="stylesheet" href="warning.css" />
   </head>
   <body>
+    <header>
+      <span class="mark" aria-hidden="true">TL</span>
+      <strong>ThreatLens</strong>
+    </header>
+
     <main>
-      <p class="label">ThreatLens warning</p>
-      <h1>This page may be unsafe</h1>
-      <p>The automatic warning workflow is enabled in the Day 4 checkpoint.</p>
-      <button id="back" type="button">Go back</button>
+      <p class="label">Security warning</p>
+      <h1>ThreatLens detected a dangerous website</h1>
+      <p id="summary" class="summary">
+        Several signals commonly associated with phishing or malicious websites were detected.
+      </p>
+
+      <div class="risk-line">
+        <div>
+          <span>Risk score</span>
+          <strong id="score">--<small>/100</small></strong>
+        </div>
+        <div>
+          <span>Verdict</span>
+          <strong id="verdict">Loading</strong>
+        </div>
+      </div>
+
+      <p id="url" class="url"></p>
+
+      <div class="actions">
+        <button id="leave" class="primary" type="button">Go back</button>
+        <button id="close" type="button">Close tab</button>
+        <button id="details" type="button" aria-expanded="false">View reasons</button>
+        <button id="continue" class="danger-link" type="button">Continue anyway</button>
+      </div>
+
+      <section id="reason-section" hidden>
+        <h2>Why this page was flagged</h2>
+        <ul id="reasons"></ul>
+      </section>
+
+      <p class="disclaimer">
+        ThreatLens evaluates risk signals and threat intelligence. It cannot guarantee that any website is safe or unsafe.
+      </p>
     </main>
     <script src="warning.js"></script>
   </body>

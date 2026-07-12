@@ -68,3 +68,20 @@ def test_verdict_thresholds() -> None:
     assert verdict_for_score(60, analysis_complete=True) == Verdict.DANGEROUS
     assert verdict_for_score(80, analysis_complete=True) == Verdict.CRITICAL
 
+
+def test_confirmed_evidence_can_apply_a_score_floor() -> None:
+    signal = DetectedSignal(
+        code="CONFIRMED",
+        category="reputation",
+        severity="critical",
+        points=40,
+        score_floor=80,
+        title="Confirmed threat",
+        description="A provider confirmed this threat.",
+    )
+    result = score_signals([signal])
+
+    assert result.score == 80
+    assert result.breakdown["reputation"] == 40
+    assert result.breakdown["confirmed_evidence_floor"] == 40
+

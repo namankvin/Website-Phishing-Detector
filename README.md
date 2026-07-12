@@ -3,12 +3,11 @@
 ThreatLens is a Chrome Manifest V3 extension and FastAPI service that will
 identify phishing, scam, and malicious websites using explainable signals.
 
-This repository is currently at the **Day 3 page-analysis checkpoint**. The
-extension privately inspects the active page for form, scam-text, script,
-iframe, branding, overlay, and download signals. It sends only bounded finding
-codes and structural summaries to the backend, which combines them with URL
-evidence in an explainable score. Reputation analysis is still pending, so
-zero-risk scans remain `unknown` instead of being presented as definitively safe.
+This repository is currently at the **Day 4 automatic-protection checkpoint**.
+ThreatLens scans supported pages after navigation, checks Google Safe Browsing,
+tracks redirect evidence, caches exact-URL results per tab, displays risk badges,
+and replaces dangerous or critical pages with an explainable warning screen.
+All detection continues in partial mode when the optional API key is missing.
 
 ## Repository
 
@@ -27,7 +26,8 @@ Create and activate a virtual environment, then install the backend:
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r backend/requirements-dev.txt
-uvicorn backend.main:app --reload --port 8000
+cp .env.example .env
+uvicorn backend.main:app --reload --port 8000 --env-file .env
 ```
 
 Open `http://127.0.0.1:8000/health` to verify the API.
@@ -42,6 +42,20 @@ To load the extension:
 The extension defaults to `http://127.0.0.1:8000`. Change it from the extension
 options page if needed.
 
+## Google Safe Browsing
+
+For live reputation checks:
+
+1. Create or select a project in Google Cloud Console.
+2. Enable **Safe Browsing API** for that project.
+3. Create an API key under **APIs & Services → Credentials**.
+4. Restrict the key to the Safe Browsing API.
+5. Set `GOOGLE_SAFE_BROWSING_API_KEY` in the root `.env` file.
+6. Restart FastAPI.
+
+The key stays in the backend and is never stored in the extension. Safe
+Browsing remains free for this non-commercial academic project.
+
 ## Documentation
 
 See [docs/THREATLENS_GUIDE.md](docs/THREATLENS_GUIDE.md) for the data flow,
@@ -49,8 +63,9 @@ library explanations, syntax walkthroughs, privacy model, and daily log.
 
 ## Current limitations
 
-- Day 3 analyzes URLs and public page structure, but not external reputation.
-- Safe verdicts remain unavailable until the complete scan pipeline exists.
+- Safe verdicts require a completed page inspection and reputation lookup.
+- Missing, invalid, timed-out, or rate-limited provider checks produce partial
+  results rather than safe verdicts.
 - Only HTTP and HTTPS tabs are supported.
 - The backend must be running locally.
 - A ThreatLens result is guidance, never a guarantee that a website is safe.
@@ -60,7 +75,7 @@ library explanations, syntax walkthroughs, privacy model, and daily log.
 ```bash
 source .venv/bin/activate
 pytest -q
-node --test extension/tests/page-analysis.test.js
+node --test extension/tests/page-analysis.test.js extension/tests/protection.test.mjs
 ```
 
 ## License

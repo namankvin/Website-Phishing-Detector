@@ -13,11 +13,10 @@ ThreatLens is made of three cooperating applications:
 3. The Next.js dashboard provides a portfolio-friendly web interface for URL
    scans when the extension is not being demonstrated.
 
-The Day 3 checkpoint adds private page, form, script, iframe, branding, overlay,
-and download analysis. Raw page text and inline scripts stay inside Chrome;
-only predefined codes and bounded structural summaries reach the backend.
-Reputation analysis is not available yet, so a scan with no warning remains
-`unknown` and `partial` rather than being called safe.
+The Day 4 checkpoint adds automatic navigation scanning, redirect evidence,
+Google Safe Browsing v5, per-tab caching and badges, stale-result protection,
+and a complete warning workflow. A completed clean page and provider lookup can
+now produce `safe`; unavailable provider checks remain partial and cannot.
 
 ## 2. Current Data Flow
 
@@ -30,7 +29,9 @@ sequenceDiagram
     participant API as FastAPI backend
     participant Analyzer as URL analyzer
     participant PageAnalyzer as Page analyzer
+    participant GSB as Google Safe Browsing
     participant Scorer as Risk scorer
+    participant Warning as Warning page
 
     User->>Popup: Opens ThreatLens
     Popup->>Worker: SCAN_ACTIVE_TAB
@@ -40,22 +41,31 @@ sequenceDiagram
     Worker->>API: POST /v1/scan
     API->>Analyzer: Normalize and extract URL signals
     API->>PageAnalyzer: Validate forms, codes, and resource summaries
+    API->>GSB: GET v5/urls:search
+    GSB-->>API: Threat matches and cache duration
     Analyzer-->>Scorer: Typed URL evidence
     PageAnalyzer-->>Scorer: Typed page evidence
     Scorer-->>API: Capped score, verdict, reasons
-    API-->>Worker: Explainable partial result
-    Worker-->>Popup: Scan response
-    Popup-->>User: Unknown, not falsely safe
+    API-->>Worker: Explainable result
+    Worker->>Worker: Verify scan token and current tab URL
+    alt dangerous or critical
+        Worker->>Warning: Store session context and open warning
+    else suspicious
+        Worker-->>User: Show per-tab badge
+    else safe
+        Worker-->>User: Remain silent
+    end
 ```
 
-The content script can inspect the page's DOM, but Day 1 only collects:
+The content script can inspect the page's DOM and locally derives:
 
 - Whether a title exists.
 - Number of forms.
 - Number of password fields.
 - Number of iframes.
 - Number of scripts.
-- Number of links with a `download` attribute.
+- Form, iframe, script, overlay, and download summaries.
+- Predefined scam, branding, and script-pattern codes.
 
 It does not read what a user types into an input.
 
@@ -73,7 +83,9 @@ ThreatLens/
 │   │       ├── scoring.py      Caps, deduplication, and verdicts
 │   │       ├── signals.py      Internal typed evidence
 │   │       ├── url_analyzer.py URL normalization and features
-│   │       └── page_analyzer.py Form, content, script, and download evidence
+│   │       ├── page_analyzer.py Form, content, script, and download evidence
+│   │       ├── redirect_analyzer.py Navigation-chain evidence
+│   │       └── reputation/      Safe Browsing client and provider models
 │   ├── tests/               URL, scoring, and API tests
 │   ├── main.py             Uvicorn-compatible entry point
 │   └── requirements.txt    Python packages
@@ -82,11 +94,12 @@ ThreatLens/
 │   ├── content.js          Privacy-safe DOM signal collection
 │   ├── manifest.json       Chrome permissions and entry points
 │   ├── shared/page-analysis.js  Locally executed detection rules
+│   ├── shared/protection.mjs     Cache, badge, warning, and bypass policy
 │   ├── tests/              Node tests for browser-side analysis
 │   ├── options/            Backend URL settings
 │   ├── popup/              Toolbar popup
 │   ├── shared/             Shared extension configuration
-│   └── warning/            Future full-tab warning UI
+│   └── warning/            Dangerous-site warning UI
 ├── frontend/               Next.js demonstration dashboard
 ├── docs/                   This living guide
 ├── .env.example            Safe environment-variable template
@@ -181,14 +194,46 @@ def test_incomplete_zero_score_is_unknown():
     assert score_signals([], analysis_complete=False).verdict == Verdict.UNKNOWN
 ```
 
+HTTPX now calls Google Safe Browsing asynchronously. The client uses a strict
+three-second timeout, follows no redirects, and converts every provider failure
+into a structured state rather than allowing it to crash the scan.
+
+```python
+response = await client.get(
+    "https://safebrowsing.googleapis.com/v5/urls:search",
+    params=[("key", api_key), ("urls", url)],
+)
+```
+
+### Chrome navigation, session storage, and badges
+
+`chrome.webNavigation` emits events for top-level page navigation. ThreatLens
+uses `onBeforeNavigate`, `onCommitted`, and `onCompleted` to clear stale state,
+record the initial and final URL, and scan only after loading completes.
+
+`chrome.storage.session` keeps results, warning context, redirect chains, and
+continue bypasses in memory. Chrome clears this storage when the browser or
+extension restarts. User settings remain in `storage.sync`.
+
+Per-tab badges use the `chrome.action` API:
+
+```javascript
+await chrome.action.setBadgeText({ tabId, text: "!" });
+await chrome.action.setBadgeBackgroundColor({ tabId, color: "#d06f22" });
+```
+
+Safe and low-risk results use no badge. Suspicious pages show `!`; dangerous
+and critical pages show `!!` and open the warning page.
+
 ### Chrome Manifest V3
 
 `manifest.json` tells Chrome what the extension contains and what it may do.
-Day 1 uses these permissions:
+Day 4 uses these permissions:
 
 - `activeTab`: temporarily interact with the page the user is viewing.
 - `tabs`: obtain the active tab URL.
 - `storage`: remember the selected backend URL.
+- `webNavigation`: observe top-level navigation completion and redirect qualifiers.
 - Localhost host permissions: send scans to the local FastAPI server.
 
 The extension does not request browsing-history, cookies, downloads, or
@@ -285,7 +330,7 @@ Example response:
 {
   "status": "ok",
   "service": "ThreatLens API",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "environment": "development"
 }
 ```
@@ -329,14 +374,19 @@ Content-Type: application/json
 }
 ```
 
-Day 3 returns:
+Day 4 returns:
 
 - A URL/domain contribution capped at `20`.
 - A forms/content contribution capped at `20`.
 - A scripts/downloads contribution capped at `10`.
+- A redirects contribution capped at `10`.
+- A reputation contribution capped at `40`.
 - A combined suspicious verdict when independent categories reach `40`.
-- An `unknown` verdict when no URL warning exists but the scan is incomplete.
-- `scan_status: "partial"`.
+- A confirmed provider match applies an explainable score-floor adjustment so
+  the final score is at least `80`.
+- `safe` only when page inspection and reputation lookup both complete.
+- `unknown` when required evidence is unavailable.
+- `scan_status` of `completed` or `partial`.
 - Structured features, detected signal codes, reasons, and score contributions.
 
 This distinction is important: zero calculated risk is not evidence of safety
@@ -361,13 +411,21 @@ when no analysis has taken place.
 - Token, password, session, key, auth, and code query values are redacted.
 - Private and local hosts are marked ineligible for reputation-provider calls.
 - URL fragments are removed during normalization.
+- Google credentials exist only in `.env` and backend process memory.
+- Provider clients never run in the extension and never return the API key.
+- Safe Browsing is skipped for local, private, reserved, and non-global IP URLs.
+- Provider failures become partial results rather than safe verdicts.
+- The provider cache is bounded to 1,000 URLs and 24 hours.
+- Warning details are stored in session memory, not URL parameters.
+- Continue bypasses apply to one exact URL for 15 minutes and never persist.
 
 ## 7. Run And Verify
 
 ```bash
 source .venv/bin/activate
 pip install -r backend/requirements-dev.txt
-uvicorn backend.main:app --reload --port 8000
+cp .env.example .env
+uvicorn backend.main:app --reload --port 8000 --env-file .env
 ```
 
 Verify the health route:
@@ -375,6 +433,20 @@ Verify the health route:
 ```bash
 curl http://127.0.0.1:8000/health
 ```
+
+### Configure Google Safe Browsing
+
+1. Create or select a project in Google Cloud Console.
+2. Enable the **Safe Browsing API**.
+3. Create an API key under **APIs & Services → Credentials**.
+4. Restrict that key to the Safe Browsing API.
+5. Add it to `.env` as `GOOGLE_SAFE_BROWSING_API_KEY`.
+6. Restart FastAPI so environment-backed settings reload.
+
+The integration follows Google's current
+[v5 URL search contract](https://developers.google.com/safe-browsing/reference/rest/v5/urls/search).
+Safe Browsing is free for non-commercial use, which covers this academic and
+portfolio project.
 
 Verify a scan:
 
@@ -388,7 +460,7 @@ Run the full test suite:
 
 ```bash
 pytest -q
-node --test extension/tests/page-analysis.test.js
+node --test extension/tests/page-analysis.test.js extension/tests/protection.test.mjs
 ```
 
 ### Day 2 scoring rules
@@ -419,6 +491,34 @@ Static script rules cover `eval`, the `Function` constructor, `atob`, long
 Base64 payloads, forced redirects, automatic downloads, clipboard access, and
 disabled context menus. Download rules cover executable extensions,
 cross-domain files, and executables presented as documents or updates.
+
+### Day 4 provider states
+
+The response reports one of these Google Safe Browsing states:
+
+- `no_match`: lookup completed without a known threat; this is neutral evidence.
+- `malicious_match`: one or more threat types matched.
+- `api_key_missing`: no key was configured.
+- `api_key_invalid`: Google rejected the configured key.
+- `rate_limited`: the quota or request rate was exceeded.
+- `timeout`: the provider did not answer before the timeout.
+- `provider_error`: networking, HTTP, or response validation failed.
+- `skipped_private_or_local`: the URL must not be submitted externally.
+
+Clean and malicious responses are cached using Google's `cacheDuration`. A clean
+lookup does not subtract points; it only completes the reputation stage.
+
+### Automatic protection lifecycle
+
+The service worker debounces completed navigations for 600 ms. It caches each
+result for 10 minutes using the exact tab ID and URL. Before applying a result,
+it checks a unique scan token and retrieves the current tab URL; a navigation
+during the backend request makes that response stale and unusable.
+
+For dangerous and critical pages, the warning offers Go back, Close tab, View
+reasons, and Continue anyway. Go back returns to the last fully scanned safe URL
+when one exists, otherwise it closes the tab. Continue creates a session-only,
+exact-URL bypass for 15 minutes while preserving the risk badge.
 
 ## 8. Daily Development Log
 
@@ -457,7 +557,17 @@ cross-domain files, and executables presented as documents or updates.
 
 ### Day 4 — Reputation And Automatic Protection
 
-Pending implementation.
+- Added Google Safe Browsing v5 URL lookup and server-only key handling.
+- Added provider timeout, error, rate-limit, invalid-key, and missing-key states.
+- Added bounded cache-duration handling for clean and malicious lookups.
+- Added a confirmed-threat score floor and explainable adjustment.
+- Added redirect signals for domain changes, HTTPS downgrades, IP hosts,
+  Punycode destinations, and excessive redirects.
+- Added automatic post-navigation scanning with a 600 ms debounce.
+- Added exact-tab/URL caching, scan tokens, and stale-navigation protection.
+- Added suspicious and dangerous per-tab badges.
+- Added the warning page and session-scoped continue bypass.
+- Added 16 provider/redirect/scanner tests and 5 protection-policy tests.
 
 ### Day 5 — Product Polish
 

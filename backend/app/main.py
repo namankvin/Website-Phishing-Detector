@@ -40,4 +40,4 @@ async def health() -> HealthResponse:
 
 @app.post("/v1/scan", response_model=ScanResponse, tags=["scanning"])
 async def scan(request: ScanRequest) -> ScanResponse:
-    return scan_request(request)
+    return await scan_request(request)

@@ -13,4 +13,4 @@ class DetectedSignal:
     title: str
     description: str
     evidence: dict[str, Any] = field(default_factory=dict)
-
+    score_floor: int = 0
