@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "ThreatLens",
+  "version": "0.1.0",
+  "description": "Explainable phishing and malicious website detection.",
+  "permissions": ["activeTab", "storage", "tabs"],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open ThreatLens",
+    "default_popup": "popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options/options.html",
+  "web_accessible_resources": [
+    {
+      "resources": ["warning/warning.html"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}
+

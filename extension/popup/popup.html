@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ThreatLens</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <div class="mark" aria-hidden="true">TL</div>
+      <div>
+        <h1>ThreatLens</h1>
+        <p>Website risk inspection</p>
+      </div>
+      <button id="settings" class="icon-button" title="Open settings" aria-label="Open settings">⚙</button>
+    </header>
+
+    <main id="content" aria-live="polite">
+      <section class="status loading">
+        <span class="status-dot"></span>
+        <div>
+          <h2>Inspecting this page</h2>
+          <p>Collecting privacy-safe signals…</p>
+        </div>
+      </section>
+    </main>
+
+    <footer>ThreatLens does not guarantee that a website is safe.</footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
+

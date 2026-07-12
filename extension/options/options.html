@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ThreatLens Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">ThreatLens</p>
+        <h1>Settings</h1>
+      </header>
+      <form id="settings-form">
+        <label for="backend-url">Backend URL</label>
+        <input id="backend-url" name="backend-url" type="url" required />
+        <p class="hint">The FastAPI address used for website scans.</p>
+        <button type="submit">Save settings</button>
+        <p id="message" role="status"></p>
+      </form>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>
+
