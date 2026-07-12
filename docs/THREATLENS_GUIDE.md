@@ -13,9 +13,11 @@ ThreatLens is made of three cooperating applications:
 3. The Next.js dashboard provides a portfolio-friendly web interface for URL
    scans when the extension is not being demonstrated.
 
-The Day 2 checkpoint adds deterministic URL analysis and explainable scoring.
-Page and reputation analyzers are not available yet, so a URL with no detected
-warning remains `unknown` and `partial` rather than being called safe.
+The Day 3 checkpoint adds private page, form, script, iframe, branding, overlay,
+and download analysis. Raw page text and inline scripts stay inside Chrome;
+only predefined codes and bounded structural summaries reach the backend.
+Reputation analysis is not available yet, so a scan with no warning remains
+`unknown` and `partial` rather than being called safe.
 
 ## 2. Current Data Flow
 
@@ -27,15 +29,19 @@ sequenceDiagram
     participant Page as Content script
     participant API as FastAPI backend
     participant Analyzer as URL analyzer
+    participant PageAnalyzer as Page analyzer
     participant Scorer as Risk scorer
 
     User->>Popup: Opens ThreatLens
     Popup->>Worker: SCAN_ACTIVE_TAB
     Worker->>Page: COLLECT_PAGE_SIGNALS
-    Page-->>Worker: Counts only, no field values
+    Page->>Page: Inspect text and scripts locally
+    Page-->>Worker: Codes and summaries, no values or raw text
     Worker->>API: POST /v1/scan
     API->>Analyzer: Normalize and extract URL signals
-    Analyzer-->>Scorer: Typed evidence
+    API->>PageAnalyzer: Validate forms, codes, and resource summaries
+    Analyzer-->>Scorer: Typed URL evidence
+    PageAnalyzer-->>Scorer: Typed page evidence
     Scorer-->>API: Capped score, verdict, reasons
     API-->>Worker: Explainable partial result
     Worker-->>Popup: Scan response
@@ -66,7 +72,8 @@ ThreatLens/
 │   │       ├── scanner.py      Pipeline orchestration
 │   │       ├── scoring.py      Caps, deduplication, and verdicts
 │   │       ├── signals.py      Internal typed evidence
-│   │       └── url_analyzer.py URL normalization and features
+│   │       ├── url_analyzer.py URL normalization and features
+│   │       └── page_analyzer.py Form, content, script, and download evidence
 │   ├── tests/               URL, scoring, and API tests
 │   ├── main.py             Uvicorn-compatible entry point
 │   └── requirements.txt    Python packages
@@ -74,6 +81,8 @@ ThreatLens/
 │   ├── background.js       Network calls and extension coordination
 │   ├── content.js          Privacy-safe DOM signal collection
 │   ├── manifest.json       Chrome permissions and entry points
+│   ├── shared/page-analysis.js  Locally executed detection rules
+│   ├── tests/              Node tests for browser-side analysis
 │   ├── options/            Backend URL settings
 │   ├── popup/              Toolbar popup
 │   ├── shared/             Shared extension configuration
@@ -200,6 +209,42 @@ The service worker listens with `chrome.runtime.onMessage.addListener`. It
 returns `true` when it will answer asynchronously; without that `true`, Chrome
 may close the response channel too early.
 
+### DOM queries and bounded snapshots
+
+The content script uses CSS selectors to find page structure:
+
+```javascript
+document.querySelectorAll("form")
+document.querySelectorAll("iframe")
+```
+
+It reads field attributes such as `type`, `name`, `autocomplete`, and
+`placeholder`, but never reads the `value` property. Arrays are truncated before
+analysis: at most 50 forms, 200 fields per form, 200 scripts, 2,000 links, and
+50 returned resources. This prevents unusually large pages from creating
+unbounded requests.
+
+Page text and inline script text exist only in a temporary local snapshot. The
+snapshot is analyzed in the content script and discarded. Neither text field is
+present in the result returned to the service worker.
+
+### Regular-expression rules
+
+Local rules convert known scam wording and script syntax into stable codes:
+
+```javascript
+["CLICK_ALLOW", /click\s+["']?allow["']?\s+to\s+(?:continue|verify)/i]
+```
+
+- `\s+` matches one or more whitespace characters.
+- `(?:...)` groups choices without creating a captured result.
+- `|` means “or.”
+- The `i` flag makes matching case-insensitive.
+
+Risky JavaScript patterns are evidence, not automatic proof of malware. For
+example, `atob` is common on legitimate pages and therefore contributes only a
+small amount.
+
 ### Fetch
 
 The service worker calls FastAPI with the browser's Fetch API:
@@ -257,20 +302,39 @@ Content-Type: application/json
   "url": "https://example.com/",
   "redirect_chain": [],
   "page_signals": {
+    "content_inspected": true,
     "title_present": true,
-    "form_count": 0,
-    "password_field_count": 0,
+    "form_count": 1,
+    "password_field_count": 1,
     "iframe_count": 0,
     "script_count": 3,
-    "download_link_count": 0
+    "download_link_count": 0,
+    "forms": [
+      {
+        "action": "https://example.com/session",
+        "method": "post",
+        "field_count": 2,
+        "hidden_field_count": 0,
+        "sensitive_field_types": ["email", "password"]
+      }
+    ],
+    "matched_phrases": [],
+    "brand_terms": [],
+    "script_patterns": [],
+    "external_script_origins": [],
+    "iframe_sources": [],
+    "downloads": [],
+    "fullscreen_overlay_count": 0
   }
 }
 ```
 
-Day 2 returns:
+Day 3 returns:
 
-- An explainable URL score from `0` to the URL-category cap of `20`.
-- A `low_risk` verdict when the URL category reaches 20.
+- A URL/domain contribution capped at `20`.
+- A forms/content contribution capped at `20`.
+- A scripts/downloads contribution capped at `10`.
+- A combined suspicious verdict when independent categories reach `40`.
 - An `unknown` verdict when no URL warning exists but the scan is incomplete.
 - `scan_status: "partial"`.
 - Structured features, detected signal codes, reasons, and score contributions.
@@ -285,6 +349,11 @@ when no analysis has taken place.
 - The backend does not fetch arbitrary websites.
 - The extension sends counts and predefined findings instead of full HTML.
 - The extension never reads input values, passwords, cookies, or tokens.
+- Raw page text and inline script text never leave the content script.
+- Form actions and resource URLs have credentials, queries, and fragments removed.
+- Only recognized HTTP and HTTPS resource URLs are included.
+- Pydantic bounds every list, string, count, and nested object in page signals.
+- Requests declaring a body larger than 64 KB are rejected before JSON parsing.
 - Only HTTP and HTTPS tabs are supported.
 - Pydantic rejects malformed and unexpected API input.
 - CORS currently permits Chrome extensions and local development origins.
@@ -319,6 +388,7 @@ Run the full test suite:
 
 ```bash
 pytest -q
+node --test extension/tests/page-analysis.test.js
 ```
 
 ### Day 2 scoring rules
@@ -332,6 +402,23 @@ Signals with the same category and code are counted once. The strongest copy
 is retained, and each category contribution is capped before the total score is
 calculated. This prevents repeated versions of one clue from dominating the
 result.
+
+### Day 3 page rules
+
+The local extension detects predefined codes for account pressure, immediate
+verification, unusual activity, failed payments, fake giveaways, virus alerts,
+urgent technical support, notification abuse, fake CAPTCHA instructions,
+clipboard commands, and wallet recovery phrases.
+
+Form summaries identify password, email, phone, payment-card, OTP, and recovery
+phrase fields without reading their values. The backend strongly weights forms
+that send passwords or other sensitive data to another registered domain or an
+insecure HTTP destination. A normal same-domain password form adds no risk.
+
+Static script rules cover `eval`, the `Function` constructor, `atob`, long
+Base64 payloads, forced redirects, automatic downloads, clipboard access, and
+disabled context menus. Download rules cover executable extensions,
+cross-domain files, and executables presented as documents or updates.
 
 ## 8. Daily Development Log
 
@@ -358,7 +445,15 @@ result.
 
 ### Day 3 — Page Analysis
 
-Pending implementation.
+- Added local scam-text and title-brand detection.
+- Added privacy-safe form and sensitive-field summaries.
+- Added cross-domain and insecure credential-form analysis.
+- Added static JavaScript and obfuscation pattern detection.
+- Added iframe, overlay, and executable-download analysis.
+- Removed queries and credentials from transmitted resource URLs.
+- Added strict page-signal size and type validation.
+- Added combined URL, form/content, and scripts/download scoring.
+- Added 13 backend page/API tests and 7 browser-analyzer tests.
 
 ### Day 4 — Reputation And Automatic Protection
 

@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.config import settings
+from backend.app.security.request_size import RequestSizeLimitMiddleware
 from backend.app.schemas import (
     HealthResponse,
     ScanRequest,
@@ -17,6 +18,7 @@ app = FastAPI(
     description="Explainable website-risk analysis for the ThreatLens extension.",
 )
 
+app.add_middleware(RequestSizeLimitMiddleware, max_bytes=65_536)
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=r"^(chrome-extension://[a-p]{32}|https?://(localhost|127\.0\.0\.1)(:\d+)?)$",

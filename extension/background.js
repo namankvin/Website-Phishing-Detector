@@ -7,12 +7,21 @@ async function getPageSignals(tabId) {
     });
   } catch {
     return {
+      content_inspected: false,
       title_present: false,
       form_count: 0,
       password_field_count: 0,
       iframe_count: 0,
       script_count: 0,
       download_link_count: 0,
+      forms: [],
+      matched_phrases: [],
+      brand_terms: [],
+      script_patterns: [],
+      external_script_origins: [],
+      iframe_sources: [],
+      downloads: [],
+      fullscreen_overlay_count: 0,
     };
   }
 }
@@ -76,4 +85,3 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   return true;
 });
-

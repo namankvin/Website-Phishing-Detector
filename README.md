@@ -3,11 +3,12 @@
 ThreatLens is a Chrome Manifest V3 extension and FastAPI service that will
 identify phishing, scam, and malicious websites using explainable signals.
 
-This repository is currently at the **Day 2 URL-analysis checkpoint**. The
-extension inspects the active tab, the backend normalizes and analyzes its URL,
-and the popup displays an explainable score with the strongest reasons. Page
-content and reputation analysis are still pending, so zero-risk scans correctly
-remain `unknown` instead of being presented as definitively safe.
+This repository is currently at the **Day 3 page-analysis checkpoint**. The
+extension privately inspects the active page for form, scam-text, script,
+iframe, branding, overlay, and download signals. It sends only bounded finding
+codes and structural summaries to the backend, which combines them with URL
+evidence in an explainable score. Reputation analysis is still pending, so
+zero-risk scans remain `unknown` instead of being presented as definitively safe.
 
 ## Repository
 
@@ -48,7 +49,7 @@ library explanations, syntax walkthroughs, privacy model, and daily log.
 
 ## Current limitations
 
-- Day 2 scores URL and domain signals only.
+- Day 3 analyzes URLs and public page structure, but not external reputation.
 - Safe verdicts remain unavailable until the complete scan pipeline exists.
 - Only HTTP and HTTPS tabs are supported.
 - The backend must be running locally.
@@ -59,6 +60,7 @@ library explanations, syntax walkthroughs, privacy model, and daily log.
 ```bash
 source .venv/bin/activate
 pytest -q
+node --test extension/tests/page-analysis.test.js
 ```
 
 ## License

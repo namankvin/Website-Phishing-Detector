@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from time import perf_counter
 
 from backend.app.schemas import MlResult, ScanRequest, ScanResponse, ScanStatus
+from backend.app.services.page_analyzer import analyze_page
 from backend.app.services.scoring import score_signals
 from backend.app.services.url_analyzer import analyze_url
 
@@ -11,7 +12,10 @@ from backend.app.services.url_analyzer import analyze_url
 def scan_request(request: ScanRequest) -> ScanResponse:
     started = perf_counter()
     analysis = analyze_url(str(request.url))
-    score = score_signals(analysis.signals, analysis_complete=False)
+    page_signals = analyze_page(analysis.normalized_url, request.page_signals)
+    score = score_signals(
+        (*analysis.signals, *page_signals), analysis_complete=False
+    )
 
     sanitized_chain = []
     for redirect_url in request.redirect_chain:
@@ -35,6 +39,8 @@ def scan_request(request: ScanRequest) -> ScanResponse:
                 "provider_eligible": analysis.provider_eligible,
             },
             "page": request.page_signals.model_dump(),
+            "forms_content": score.signal_codes.get("forms_content", []),
+            "scripts_downloads": score.signal_codes.get("scripts_downloads", []),
         },
         score_breakdown=score.breakdown,
         redirect_chain=sanitized_chain,
@@ -43,10 +49,13 @@ def scan_request(request: ScanRequest) -> ScanResponse:
         scan_status=ScanStatus.PARTIAL,
         partial_scan=True,
         limitations=[
-            "Page-content analysis is added in the Day 3 checkpoint.",
             "Threat-reputation checks are added in the Day 4 checkpoint.",
+            *(
+                []
+                if request.page_signals.content_inspected
+                else ["Page content was unavailable to the extension."]
+            ),
         ],
         scan_time_ms=max(0, round((perf_counter() - started) * 1_000)),
         scanned_at=datetime.now(UTC),
     )
-
