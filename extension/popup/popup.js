@@ -22,17 +22,39 @@ function renderError(message) {
 }
 
 function renderResult(result) {
-  const reason = result.reasons?.[0]?.description ?? "No explanation was returned.";
+  const labels = {
+    unknown: "Scan incomplete",
+    safe: "No risk detected",
+    low_risk: "Low URL risk",
+    suspicious: "Suspicious website",
+    dangerous: "Dangerous website",
+    critical: "Critical warning",
+  };
+  const reasons = (result.reasons ?? [])
+    .slice(0, 3)
+    .map(
+      (reason) => `
+        <li>
+          <span>${escapeHtml(reason.title)}</span>
+          <strong>+${escapeHtml(reason.score_contribution)}</strong>
+        </li>
+      `,
+    )
+    .join("");
   content.innerHTML = `
     <section class="status ${escapeHtml(result.verdict)}">
       <span class="status-dot"></span>
       <div>
-        <h2>${result.verdict === "unknown" ? "Not classified yet" : escapeHtml(result.verdict)}</h2>
+        <h2>${escapeHtml(labels[result.verdict] ?? result.verdict)}</h2>
         <p>${escapeHtml(result.summary)}</p>
       </div>
     </section>
     <p class="url" title="${escapeHtml(result.normalized_url)}">${escapeHtml(result.normalized_url)}</p>
-    <p class="reason">${escapeHtml(reason)}</p>
+    <div class="score-row">
+      <span>URL risk score</span>
+      <strong>${escapeHtml(result.score)}<small>/100</small></strong>
+    </div>
+    ${reasons ? `<ul class="reasons">${reasons}</ul>` : ""}
   `;
 }
 
@@ -47,4 +69,3 @@ chrome.runtime.sendMessage({ type: "SCAN_ACTIVE_TAB" }, (response) => {
   }
   renderResult(response.result);
 });
-

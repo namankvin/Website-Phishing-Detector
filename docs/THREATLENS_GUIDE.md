@@ -13,11 +13,11 @@ ThreatLens is made of three cooperating applications:
 3. The Next.js dashboard provides a portfolio-friendly web interface for URL
    scans when the extension is not being demonstrated.
 
-The Day 1 checkpoint completes the communication foundation. It deliberately
-does not classify websites yet. The backend returns `unknown` and `partial`
-until real analyzers are introduced.
+The Day 2 checkpoint adds deterministic URL analysis and explainable scoring.
+Page and reputation analyzers are not available yet, so a URL with no detected
+warning remains `unknown` and `partial` rather than being called safe.
 
-## 2. Day 1 Data Flow
+## 2. Current Data Flow
 
 ```mermaid
 sequenceDiagram
@@ -26,13 +26,18 @@ sequenceDiagram
     participant Worker as MV3 service worker
     participant Page as Content script
     participant API as FastAPI backend
+    participant Analyzer as URL analyzer
+    participant Scorer as Risk scorer
 
     User->>Popup: Opens ThreatLens
     Popup->>Worker: SCAN_ACTIVE_TAB
     Worker->>Page: COLLECT_PAGE_SIGNALS
     Page-->>Worker: Counts only, no field values
     Worker->>API: POST /v1/scan
-    API-->>Worker: Validated partial result
+    API->>Analyzer: Normalize and extract URL signals
+    Analyzer-->>Scorer: Typed evidence
+    Scorer-->>API: Capped score, verdict, reasons
+    API-->>Worker: Explainable partial result
     Worker-->>Popup: Scan response
     Popup-->>User: Unknown, not falsely safe
 ```
@@ -56,7 +61,13 @@ ThreatLens/
 │   ├── app/
 │   │   ├── config.py       Environment-backed settings
 │   │   ├── main.py         FastAPI app and routes
-│   │   └── schemas.py      Validated request/response models
+│   │   ├── schemas.py      Validated request/response models
+│   │   └── services/
+│   │       ├── scanner.py      Pipeline orchestration
+│   │       ├── scoring.py      Caps, deduplication, and verdicts
+│   │       ├── signals.py      Internal typed evidence
+│   │       └── url_analyzer.py URL normalization and features
+│   ├── tests/               URL, scoring, and API tests
 │   ├── main.py             Uvicorn-compatible entry point
 │   └── requirements.txt    Python packages
 ├── extension/
@@ -115,6 +126,51 @@ uvicorn backend.main:app --reload --port 8000
 - `backend.main` means `backend/main.py`.
 - `:app` refers to the `app` object imported by that file.
 - `--reload` restarts the development server when Python files change.
+
+### tldextract and idna
+
+`tldextract` uses the Public Suffix List to distinguish subdomains from the
+registered domain. For `login.paypal.example.co.uk`, it can identify
+`example.co.uk` as the registrable domain instead of incorrectly treating
+`co.uk` as the destination.
+
+ThreatLens disables network updates and uses the package's bundled suffix-list
+snapshot, making scans deterministic and fast.
+
+`idna` converts internationalized hostnames into their ASCII Punycode form:
+
+```python
+ascii_hostname = idna.encode(hostname, uts46=True).decode("ascii")
+```
+
+Displaying the ASCII representation helps reveal lookalike domains that use
+visually similar Unicode characters.
+
+### Dataclasses and immutable signals
+
+Each analyzer returns `DetectedSignal` objects rather than assigning a verdict:
+
+```python
+@dataclass(frozen=True, slots=True)
+class DetectedSignal:
+    code: str
+    category: str
+    severity: str
+    points: int
+```
+
+`frozen=True` prevents evidence from being changed accidentally after it is
+created. The scorer remains responsible for caps and verdict policy.
+
+### pytest and HTTPX
+
+`pytest` discovers functions beginning with `test_`. HTTPX is the HTTP client
+used by FastAPI's test tooling and will later call threat-intelligence APIs.
+
+```python
+def test_incomplete_zero_score_is_unknown():
+    assert score_signals([], analysis_complete=False).verdict == Verdict.UNKNOWN
+```
 
 ### Chrome Manifest V3
 
@@ -211,12 +267,13 @@ Content-Type: application/json
 }
 ```
 
-Day 1 returns:
+Day 2 returns:
 
-- `score: 0`, because no scoring rules have run.
-- `verdict: "unknown"`, not `safe`.
+- An explainable URL score from `0` to the URL-category cap of `20`.
+- A `low_risk` verdict when the URL category reaches 20.
+- An `unknown` verdict when no URL warning exists but the scan is incomplete.
 - `scan_status: "partial"`.
-- A limitation explaining which analyzers are still unavailable.
+- Structured features, detected signal codes, reasons, and score contributions.
 
 This distinction is important: zero calculated risk is not evidence of safety
 when no analysis has taken place.
@@ -231,12 +288,16 @@ when no analysis has taken place.
 - Only HTTP and HTTPS tabs are supported.
 - Pydantic rejects malformed and unexpected API input.
 - CORS currently permits Chrome extensions and local development origins.
+- Embedded URL credentials are detected but removed from returned URLs.
+- Token, password, session, key, auth, and code query values are redacted.
+- Private and local hosts are marked ineligible for reputation-provider calls.
+- URL fragments are removed during normalization.
 
 ## 7. Run And Verify
 
 ```bash
 source .venv/bin/activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements-dev.txt
 uvicorn backend.main:app --reload --port 8000
 ```
 
@@ -254,6 +315,24 @@ curl -X POST http://127.0.0.1:8000/v1/scan \
   -d '{"url":"https://example.com","redirect_chain":[],"page_signals":{}}'
 ```
 
+Run the full test suite:
+
+```bash
+pytest -q
+```
+
+### Day 2 scoring rules
+
+The URL analyzer currently detects HTTP, raw IP hosts, embedded credentials,
+Punycode, unusual ports, long URLs, many subdomains, service names used only in
+subdomains, suspicious terms, excessive hyphens or digits, heavy encoding,
+special-character density, and high hostname entropy.
+
+Signals with the same category and code are counted once. The strongest copy
+is retained, and each category contribution is capped before the total score is
+calculated. This prevents repeated versions of one clue from dominating the
+result.
+
 ## 8. Daily Development Log
 
 ### Day 1 — Foundation
@@ -268,7 +347,14 @@ curl -X POST http://127.0.0.1:8000/v1/scan \
 
 ### Day 2 — URL Analysis And Scoring
 
-Pending implementation.
+- Added deterministic URL normalization and sensitive-value redaction.
+- Added offline registered-domain and subdomain extraction.
+- Added 14 explainable lexical and domain signal types.
+- Added immutable analyzer evidence and centralized score policy.
+- Added signal deduplication and category caps.
+- Preserved `unknown` for incomplete zero-risk scans.
+- Added URL scores and top reasons to the extension popup.
+- Added 25 passing URL, scoring, and API tests.
 
 ### Day 3 — Page Analysis
 
@@ -285,4 +371,3 @@ Pending implementation.
 ### Day 6 — Release
 
 Pending implementation.
-

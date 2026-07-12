@@ -7,7 +7,7 @@ import os
 @dataclass(frozen=True, slots=True)
 class Settings:
     app_name: str = "ThreatLens API"
-    app_version: str = "0.1.0"
+    app_version: str = "0.2.0"
     environment: str = os.getenv("THREATLENS_ENV", "development")
     host: str = os.getenv("THREATLENS_HOST", "127.0.0.1")
     port: int = int(os.getenv("THREATLENS_PORT", "8000"))
@@ -15,4 +15,3 @@ class Settings:
 
 
 settings = Settings()
-
