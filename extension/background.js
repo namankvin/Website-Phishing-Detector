@@ -13,6 +13,7 @@ import {
   shouldWarn,
   warningKey,
 } from "./shared/protection.mjs";
+import { DEFAULT_SETTINGS, normalizeSettings } from "./shared/settings.mjs";
 
 const scanTokens = new Map();
 const debounceTimers = new Map();
@@ -44,10 +45,16 @@ async function sessionValue(key) {
 }
 
 async function getSettings() {
-  return chrome.storage.sync.get({
-    automaticScanning: true,
-    warningThreshold: 60,
-  });
+  return normalizeSettings(
+    await chrome.storage.sync.get(DEFAULT_SETTINGS),
+  );
+}
+
+async function diagnosticLog(event, details = {}) {
+  const { diagnosticLogging } = await getSettings();
+  if (diagnosticLogging) {
+    console.info(`[ThreatLens] ${event}`, details);
+  }
 }
 
 async function getPageSignals(tabId) {
@@ -88,8 +95,7 @@ async function applyBadge(tabId, result) {
   });
 }
 
-async function maybeShowWarning(tabId, url, result) {
-  const { warningThreshold } = await getSettings();
+async function maybeShowWarning(tabId, url, result, warningThreshold) {
   if (!shouldWarn(result, warningThreshold)) return;
 
   const bypass = await sessionValue(bypassKey(tabId));
@@ -123,6 +129,7 @@ async function scanTab(tab, { force = false } = {}) {
 
   const tabId = tab.id;
   const scannedUrl = tab.url;
+  const settings = await getSettings();
   if (!force) {
     const cached = await cachedResult(tabId, scannedUrl);
     if (cached) return { ok: true, result: cached, cached: true };
@@ -130,7 +137,9 @@ async function scanTab(tab, { force = false } = {}) {
 
   const token = crypto.randomUUID();
   scanTokens.set(tabId, token);
-  const pageSignals = await getPageSignals(tabId);
+  const pageSignals = settings.privacyMode
+    ? emptyPageSignals()
+    : await getPageSignals(tabId);
   const redirectChain = await getRedirectChain(tabId, scannedUrl);
   const backendUrl = await getBackendUrl();
   const controller = new AbortController();
@@ -169,9 +178,18 @@ async function scanTab(tab, { force = false } = {}) {
       });
     }
     await applyBadge(tabId, result);
-    await maybeShowWarning(tabId, scannedUrl, result);
+    await maybeShowWarning(tabId, scannedUrl, result, settings.warningThreshold);
+    await diagnosticLog("scan_completed", {
+      cached: false,
+      partial: result.partial_scan,
+      score: result.score,
+      verdict: result.verdict,
+    });
     return { ok: true, result, cached: false };
   } catch (error) {
+    await diagnosticLog("scan_failed", {
+      kind: error?.name === "AbortError" ? "timeout" : "offline",
+    });
     return {
       ok: false,
       kind: error?.name === "AbortError" ? "timeout" : "offline",

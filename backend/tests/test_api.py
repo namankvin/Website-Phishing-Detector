@@ -5,11 +5,11 @@ from backend.main import app
 client = TestClient(app)
 
 
-def test_health_reports_day_four_version() -> None:
+def test_health_reports_day_five_version() -> None:
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json()["version"] == "0.4.0"
+    assert response.json()["version"] == "0.5.0"
 
 
 def test_safe_looking_url_remains_unknown_while_scan_is_partial() -> None:

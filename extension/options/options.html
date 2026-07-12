@@ -7,17 +7,78 @@
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
+    <header class="app-header">
+      <div class="brand-mark" aria-hidden="true">TL</div>
+      <div>
+        <strong>ThreatLens</strong>
+        <span>Extension settings</span>
+      </div>
+    </header>
+
     <main>
-      <header>
-        <p class="eyebrow">ThreatLens</p>
-        <h1>Settings</h1>
-      </header>
+      <div class="page-heading">
+        <p class="eyebrow">Configuration</p>
+        <h1>Protection settings</h1>
+      </div>
+
       <form id="settings-form">
-        <label for="backend-url">Backend URL</label>
-        <input id="backend-url" name="backend-url" type="url" required />
-        <p class="hint">The FastAPI address used for website scans.</p>
-        <button type="submit">Save settings</button>
-        <p id="message" role="status"></p>
+        <section>
+          <div class="section-heading">
+            <h2>Connection</h2>
+            <p>The API used for scoring and threat-intelligence checks.</p>
+          </div>
+          <div class="field">
+            <label for="backend-url">Backend URL</label>
+            <div class="input-row">
+              <input id="backend-url" name="backend-url" type="url" required spellcheck="false" />
+              <button id="test-backend" class="secondary" type="button">Test connection</button>
+            </div>
+            <p id="connection-status" class="hint" role="status"></p>
+          </div>
+        </section>
+
+        <section>
+          <div class="section-heading">
+            <h2>Automatic protection</h2>
+            <p>Control when ThreatLens scans and interrupts navigation.</p>
+          </div>
+          <label class="toggle-row" for="automatic-scanning">
+            <span><strong>Scan after navigation</strong><small>Analyze supported pages after they finish loading.</small></span>
+            <input id="automatic-scanning" type="checkbox" />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+
+          <fieldset>
+            <legend>Warning threshold</legend>
+            <div class="segmented">
+              <label><input type="radio" name="warning-threshold" value="40" /><span>Suspicious</span></label>
+              <label><input type="radio" name="warning-threshold" value="60" /><span>Dangerous</span></label>
+              <label><input type="radio" name="warning-threshold" value="80" /><span>Critical</span></label>
+            </div>
+          </fieldset>
+        </section>
+
+        <section>
+          <div class="section-heading">
+            <h2>Privacy and diagnostics</h2>
+            <p>Choose how much local page context participates in scans.</p>
+          </div>
+          <label class="toggle-row" for="privacy-mode">
+            <span><strong>URL-only privacy mode</strong><small>Do not send page-structure summaries to the backend.</small></span>
+            <input id="privacy-mode" type="checkbox" />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row" for="diagnostic-logging">
+            <span><strong>Diagnostic logging</strong><small>Log scan status and scores without recording visited URLs.</small></span>
+            <input id="diagnostic-logging" type="checkbox" />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+        </section>
+
+        <div class="form-actions">
+          <button type="submit">Save settings</button>
+          <p id="message" role="status"></p>
+        </div>
       </form>
     </main>
     <script type="module" src="options.js"></script>

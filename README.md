@@ -3,11 +3,10 @@
 ThreatLens is a Chrome Manifest V3 extension and FastAPI service that will
 identify phishing, scam, and malicious websites using explainable signals.
 
-This repository is currently at the **Day 4 automatic-protection checkpoint**.
-ThreatLens scans supported pages after navigation, checks Google Safe Browsing,
-tracks redirect evidence, caches exact-URL results per tab, displays risk badges,
-and replaces dangerous or critical pages with an explainable warning screen.
-All detection continues in partial mode when the optional API key is missing.
+This repository is currently at the **Day 5 product-polish checkpoint**. The
+extension now has complete popup, warning, retry, rescan, provider, redirect,
+coverage, and settings states. The Next.js dashboard is a working URL-only scan
+console with backend health, score breakdowns, reasons, and limitations.
 
 ## Repository
 
@@ -61,6 +60,22 @@ Browsing remains free for this non-commercial academic project.
 See [docs/THREATLENS_GUIDE.md](docs/THREATLENS_GUIDE.md) for the data flow,
 library explanations, syntax walkthroughs, privacy model, and daily log.
 
+## Web console
+
+With FastAPI running, start the dashboard in another terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. Set `NEXT_PUBLIC_THREATLENS_API_URL` before
+starting Next.js when the backend does not use `http://127.0.0.1:8000`.
+
+The web console performs URL and reputation analysis only. Full page inspection
+is available through the Chrome extension.
+
 ## Current limitations
 
 - Safe verdicts require a completed page inspection and reputation lookup.
@@ -76,6 +91,7 @@ library explanations, syntax walkthroughs, privacy model, and daily log.
 source .venv/bin/activate
 pytest -q
 node --test extension/tests/page-analysis.test.js extension/tests/protection.test.mjs
+node --test extension/tests/settings.test.mjs
 ```
 
 ## License

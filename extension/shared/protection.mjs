@@ -41,7 +41,7 @@ export function shouldWarn(result, threshold = 60) {
   return Boolean(
     result &&
       result.score >= threshold &&
-      ["dangerous", "critical"].includes(result.verdict),
+      ["suspicious", "dangerous", "critical"].includes(result.verdict),
   );
 }
 
@@ -52,4 +52,3 @@ export function badgeForResult(result) {
   }
   return { text: "!", color: "#d06f22" };
 }
-

@@ -36,8 +36,9 @@ test("navigation chain deduplicates consecutive URLs and stays bounded", () => {
   assert.deepEqual(duplicate, chain);
 });
 
-test("only dangerous and critical threshold results open warnings", () => {
+test("warning threshold controls suspicious, dangerous, and critical results", () => {
   assert.equal(shouldWarn({ score: 59, verdict: "suspicious" }), false);
+  assert.equal(shouldWarn({ score: 40, verdict: "suspicious" }, 40), true);
   assert.equal(shouldWarn({ score: 60, verdict: "dangerous" }), true);
   assert.equal(shouldWarn({ score: 80, verdict: "critical" }), true);
 });
@@ -47,4 +48,3 @@ test("badges are silent below suspicious and stronger for danger", () => {
   assert.equal(badgeForResult({ score: 45, verdict: "suspicious" }).text, "!");
   assert.equal(badgeForResult({ score: 70, verdict: "dangerous" }).text, "!!");
 });
-

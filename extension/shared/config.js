@@ -1,10 +1,12 @@
-export const DEFAULT_BACKEND_URL = "http://127.0.0.1:8000";
+import { DEFAULT_SETTINGS, normalizeBackendUrl } from "./settings.mjs";
+
+export const DEFAULT_BACKEND_URL = DEFAULT_SETTINGS.backendUrl;
 
 export async function getBackendUrl() {
   const { backendUrl } = await chrome.storage.sync.get({
     backendUrl: DEFAULT_BACKEND_URL,
   });
-  return backendUrl.replace(/\/$/, "");
+  return normalizeBackendUrl(backendUrl);
 }
 
 export function isSupportedPage(url) {
@@ -15,4 +17,3 @@ export function isSupportedPage(url) {
     return false;
   }
 }
-

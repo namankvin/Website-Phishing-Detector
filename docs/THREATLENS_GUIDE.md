@@ -13,10 +13,9 @@ ThreatLens is made of three cooperating applications:
 3. The Next.js dashboard provides a portfolio-friendly web interface for URL
    scans when the extension is not being demonstrated.
 
-The Day 4 checkpoint adds automatic navigation scanning, redirect evidence,
-Google Safe Browsing v5, per-tab caching and badges, stale-result protection,
-and a complete warning workflow. A completed clean page and provider lookup can
-now produce `safe`; unavailable provider checks remain partial and cannot.
+The Day 5 checkpoint completes the product interface. The popup exposes scan
+coverage and failure states, settings directly change protection behavior, and
+the Next.js dashboard performs real URL-only scans using the same API contract.
 
 ## 2. Current Data Flow
 
@@ -32,6 +31,7 @@ sequenceDiagram
     participant GSB as Google Safe Browsing
     participant Scorer as Risk scorer
     participant Warning as Warning page
+    participant Console as Next.js console
 
     User->>Popup: Opens ThreatLens
     Popup->>Worker: SCAN_ACTIVE_TAB
@@ -55,6 +55,9 @@ sequenceDiagram
     else safe
         Worker-->>User: Remain silent
     end
+    User->>Console: Submits a public URL
+    Console->>API: URL-only POST /v1/scan
+    API-->>Console: Partial result and limitations
 ```
 
 The content script can inspect the page's DOM and locally derives:
@@ -100,7 +103,11 @@ ThreatLens/
 │   ├── popup/              Toolbar popup
 │   ├── shared/             Shared extension configuration
 │   └── warning/            Dangerous-site warning UI
-├── frontend/               Next.js demonstration dashboard
+├── frontend/
+│   ├── app/                Next.js console and product styling
+│   ├── components/         URL input and scan result surfaces
+│   ├── public/og.png       ThreatLens social-preview image
+│   └── types.ts            Shared frontend scan-response types
 ├── docs/                   This living guide
 ├── .env.example            Safe environment-variable template
 ├── LICENSE                 MIT open-source license
@@ -225,6 +232,24 @@ await chrome.action.setBadgeBackgroundColor({ tabId, color: "#d06f22" });
 Safe and low-risk results use no badge. Suspicious pages show `!`; dangerous
 and critical pages show `!!` and open the warning page.
 
+### Synced settings
+
+The options page validates and stores five settings:
+
+- `backendUrl`: normalized HTTP or HTTPS API address.
+- `automaticScanning`: enables post-navigation scans.
+- `warningThreshold`: `40`, `60`, or `80`.
+- `privacyMode`: sends URL signals without page-structure summaries.
+- `diagnosticLogging`: records status, score, and verdict without URLs.
+
+A non-local backend uses `chrome.permissions.request` to ask for only that
+origin. Credentials, query strings, fragments, and unsupported schemes are
+rejected before permission is requested.
+
+The popup represents loading, completed, partial, cached, offline, timeout, and
+unsupported states. Its expandable details expose provider status, content
+coverage, redirect count, ML availability, scan duration, and limitations.
+
 ### Chrome Manifest V3
 
 `manifest.json` tells Chrome what the extension contains and what it may do.
@@ -307,14 +332,22 @@ FastAPI.
 
 ### Next.js, React, TypeScript, and Tailwind
 
-The existing dashboard uses:
+The dashboard uses:
 
 - Next.js for application routing and production builds.
 - React for interactive UI state.
 - TypeScript for compile-time type checking.
 - Tailwind CSS for utility-based styling.
 
-The dashboard is polished and connected to the backend during Day 5.
+`useState` stores the URL, result, error, loading state, and backend health.
+`useEffect` performs the initial health check, while `AbortController` enforces
+four-second health and eight-second scan deadlines. The dashboard submits
+`content_inspected: false`, making its URL-only limitation explicit in the API
+result rather than pretending that browser content was inspected.
+
+`NEXT_PUBLIC_THREATLENS_API_URL` selects a non-default backend at build time.
+The generated `og.png` and dynamic request-host metadata produce a project-
+specific social preview without hardcoding the deployment domain.
 
 ## 5. API Contract
 
@@ -330,7 +363,7 @@ Example response:
 {
   "status": "ok",
   "service": "ThreatLens API",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "environment": "development"
 }
 ```
@@ -374,7 +407,7 @@ Content-Type: application/json
 }
 ```
 
-Day 4 returns:
+The current API returns:
 
 - A URL/domain contribution capped at `20`.
 - A forms/content contribution capped at `20`.
@@ -461,6 +494,7 @@ Run the full test suite:
 ```bash
 pytest -q
 node --test extension/tests/page-analysis.test.js extension/tests/protection.test.mjs
+node --test extension/tests/settings.test.mjs
 ```
 
 ### Day 2 scoring rules
@@ -571,7 +605,19 @@ exact-URL bypass for 15 minutes while preserving the risk badge.
 
 ### Day 5 — Product Polish
 
-Pending implementation.
+- Added complete popup states for loading, completed, partial, cached, offline,
+  timeout, and unsupported scans.
+- Added rescan, provider, page-coverage, redirect, ML, timing, and limitation UI.
+- Added backend connection testing and optional host-permission requests.
+- Validated backend service identity instead of accepting any HTTP health response.
+- Added automatic-scan, warning-threshold, URL-only privacy, and diagnostic settings.
+- Ensured diagnostic logs omit visited URLs.
+- Replaced the mocked Next.js page with a working URL-only scan console.
+- Added backend health, validation, loading, failure, breakdown, findings, and
+  limitation states to the dashboard.
+- Added shared TypeScript response types and responsive product styling.
+- Added a generated ThreatLens Open Graph image and social metadata.
+- Added 5 settings-policy tests; the extension suite now contains 17 tests.
 
 ### Day 6 — Release
 
